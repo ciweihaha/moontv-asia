@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import {
+  isPasswordlessPublicMode,
   isSessionSecretConfigError,
   parseAuthCookieValue,
   verifyAuthSession,
@@ -15,6 +16,12 @@ export const runtime = 'edge';
  * 仅用于展示与缓存分区，不做鉴权决策。
  */
 export async function GET(request: Request) {
+  // 已取消访问密码时返回匿名 user 会话，供客户端展示与本地数据分区；
+  // 该会话不带用户名，requireAdmin/requireUser 仍会拒绝管理与用户数据接口。
+  if (isPasswordlessPublicMode()) {
+    return NextResponse.json({ username: null, role: 'user' });
+  }
+
   const cookieHeader = request.headers.get('cookie') || '';
   const match = cookieHeader.match(/(?:^|;\s*)auth=([^;]*)/);
   const authInfo = parseAuthCookieValue(match?.[1]);

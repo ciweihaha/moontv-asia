@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import {
   getAuthInfoFromCookie,
+  isPasswordlessPublicMode,
   isSessionSecretConfigError,
   verifyAuthSession,
 } from '@/lib/auth';
@@ -13,6 +14,12 @@ export async function middleware(request: NextRequest) {
 
   // 跳过不需要认证的路径
   if (shouldSkipAuth(pathname)) {
+    return NextResponse.next();
+  }
+
+  // 单密码模式未配置 PASSWORD = 已取消访问密码，普通页面与内容接口
+  // 直接放行。管理员接口仍由 requireAdmin 独立校验，不受此影响。
+  if (isPasswordlessPublicMode()) {
     return NextResponse.next();
   }
 

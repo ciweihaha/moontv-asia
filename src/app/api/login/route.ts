@@ -78,12 +78,10 @@ export async function POST(req: NextRequest) {
     if (STORAGE_TYPE === 'localstorage') {
       const envPassword = process.env.PASSWORD;
 
-      // 未配置 PASSWORD 时返回 503（服务器配置错误，不直接放行）
+      // 未配置 PASSWORD 表示已取消访问密码：登录接口直接成功，
+      // 不再返回配置错误；会话接口会提供匿名 user 会话。
       if (!envPassword) {
-        return NextResponse.json(
-          { error: '服务器未配置认证密码' },
-          { status: 503 }
-        );
+        return NextResponse.json({ ok: true });
       }
 
       const { password } = await req.json();

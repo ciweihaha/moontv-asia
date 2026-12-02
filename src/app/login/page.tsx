@@ -90,6 +90,21 @@ function LoginPageClient() {
     }
   }, []);
 
+  // 已有有效会话（包括取消密码后的匿名会话）时不再停留在登录页
+  useEffect(() => {
+    let cancelled = false;
+    fetchSessionInfo()
+      .then((session) => {
+        if (!cancelled && session) {
+          router.replace(searchParams.get('redirect') || '/');
+        }
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [router, searchParams]);
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);

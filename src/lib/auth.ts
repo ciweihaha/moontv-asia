@@ -134,6 +134,18 @@ export interface VerifiedSession {
 }
 
 /**
+ * 单密码（localstorage）模式下未配置 PASSWORD 时的公开访问模式。
+ * 该模式只取消站点访问密码：普通页面与内容接口直接放行，会话接口返回
+ * 匿名 user；管理员接口仍走 requireAdmin，不因此获得管理权限。
+ * 数据库模式有独立用户体系，未配置站长 PASSWORD 不等于取消用户登录，
+ * 因此不在此放行。
+ */
+export function isPasswordlessPublicMode(): boolean {
+  const storageType = process.env.NEXT_PUBLIC_STORAGE_TYPE || 'localstorage';
+  return storageType === 'localstorage' && !process.env.PASSWORD;
+}
+
+/**
  * H1: 是否为生产未配 SESSION_SECRET 的配置错误。调用方据此返回明确的
  * 503 配置错误而非裸 500（登录/注册路由的 outer catch 与 middleware）。
  */
