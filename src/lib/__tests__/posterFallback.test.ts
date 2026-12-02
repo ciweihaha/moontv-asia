@@ -12,6 +12,7 @@ import {
   isDoubanioPosterUrl,
   isImageProxyExplicitlyDisabled,
   nextPosterFallbackSrc,
+  normalizeImageProxyPrefix,
 } from '@/lib/utils';
 
 describe('getRawImageProxyPrefix', () => {
@@ -45,6 +46,39 @@ describe('getRawImageProxyPrefix', () => {
     delete (window as any).RUNTIME_CONFIG;
     localStorage.setItem('imageProxyUrl', '  https://local.example.com/?url=  ');
     expect(getRawImageProxyPrefix()).toBe('https://local.example.com/?url=');
+  });
+
+  it('服务端误配同源裸域名时改走内置同源代理', () => {
+    (window as any).RUNTIME_CONFIG = { IMAGE_PROXY: window.location.origin };
+    expect(getRawImageProxyPrefix()).toBe(BUILTIN_IMAGE_PROXY_PREFIX);
+  });
+
+  it('服务端误配外部裸域名时忽略坏前缀并走内置同源代理', () => {
+    (window as any).RUNTIME_CONFIG = { IMAGE_PROXY: 'https://proxy.example.com' };
+    expect(getRawImageProxyPrefix()).toBe(BUILTIN_IMAGE_PROXY_PREFIX);
+  });
+});
+
+describe('normalizeImageProxyPrefix', () => {
+  it('保留可拼接的 ?url= 前缀', () => {
+    expect(normalizeImageProxyPrefix('https://proxy.example.com/?url=')).toBe(
+      'https://proxy.example.com/?url='
+    );
+  });
+
+  it('同源裸域名规范化为内置同源代理', () => {
+    expect(normalizeImageProxyPrefix(window.location.origin)).toBe(
+      BUILTIN_IMAGE_PROXY_PREFIX
+    );
+    expect(normalizeImageProxyPrefix(`${window.location.origin}/`)).toBe(
+      BUILTIN_IMAGE_PROXY_PREFIX
+    );
+  });
+
+  it('外部裸域名和无拼接点前缀返回 null', () => {
+    expect(normalizeImageProxyPrefix('https://proxy.example.com')).toBeNull();
+    expect(normalizeImageProxyPrefix('https://proxy.example.com/fetch')).toBeNull();
+    expect(normalizeImageProxyPrefix('not-a-url')).toBeNull();
   });
 });
 
@@ -154,6 +188,21 @@ describe('processImageUrl', () => {
     (window as any).RUNTIME_CONFIG = { IMAGE_PROXY: USER_PREFIX };
     expect(utils.processImageUrl(DOUBAN)).toBe(
       `${USER_PREFIX}${encodeURIComponent(DOUBAN)}`
+    );
+  });
+
+  it('服务端误配同源裸域名 → 改走内置同源代理，不拼无效主机名', () => {
+    (window as any).RUNTIME_CONFIG = { IMAGE_PROXY: window.location.origin };
+    expect(utils.processImageUrl(OTHER)).toBe(
+      `${BUILTIN_IMAGE_PROXY_PREFIX}${encodeURIComponent(OTHER)}`
+    );
+  });
+
+  it('本地误配同源裸域名 → 改走内置同源代理', () => {
+    delete (window as any).RUNTIME_CONFIG;
+    localStorage.setItem('imageProxyUrl', window.location.origin);
+    expect(utils.processImageUrl(OTHER)).toBe(
+      `${BUILTIN_IMAGE_PROXY_PREFIX}${encodeURIComponent(OTHER)}`
     );
   });
 

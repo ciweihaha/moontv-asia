@@ -555,16 +555,15 @@ describe('image-proxy SSRF 回归', () => {
       expect(calls).toHaveLength(0);
     });
 
-    it('64:ff9b::/96 → 内嵌 8.8.8.8（公网）：IP 字面量不在白名单内 → 403，白名单门先于后续流程', async () => {
+    it('64:ff9b::/96 → 内嵌 8.8.8.8（公网）：不按内网拦截，放行到图片抓取', async () => {
       const { calls } = installFetchMock({
         doh: {},
-        // 白名单门先于后续流程：IP 字面量不在白名单内，直接 403，不发起任何请求
-        targets: {},
+        targets: { '[64:ff9b::808:808]': 'image' },
       });
       const res = await callProxy('http://[64:ff9b::808:808]/x.jpg');
-      expect(res.status).toBe(403);
-      expect(res.headers.get('content-type')).toBe('application/json');
-      expect(calls).toHaveLength(0);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('image/png');
+      expect(calls).toEqual(['http://[64:ff9b::808:808]/x.jpg']);
     });
   });
 
@@ -866,15 +865,15 @@ describe('image-proxy SSRF 回归', () => {
       expect(connectedTo).toEqual([PUBLIC_A, hop2ip]);
     });
 
-    it('IP 字面量目标：不在白名单内 → 403，白名单门先于钉死流程（原钉死集合意图已不可达）', async () => {
+    it('IP 字面量目标：公网 IP 不再被白名单门拦截，走钉死抓取', async () => {
       installUndiciMock({
         targets: { '93.184.216.38': 'image' },
       });
       installFetchMock({ doh: {}, targets: {} });
       const res = await callProxy('http://93.184.216.38/x.jpg');
-      expect(res.status).toBe(403);
-      expect(mockAgentInstances).toHaveLength(0);
-      expect(mockUndiciFetch).not.toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(mockAgentInstances).toHaveLength(1);
+      expect(mockUndiciFetch).toHaveBeenCalledTimes(1);
     });
 
     it('AUDIT-R8 生命周期：单跳成功后该跳 Agent 被确定性释放', async () => {
@@ -956,8 +955,8 @@ describe('image-proxy SSRF 回归', () => {
     });
   });
 });
-describe('图片代理白名单门（round2 F1）', () => {
-  it('白名单内域名放行到后续流程', async () => {
+describe('图片代理域名放行（无主机白名单，保留 SSRF/DNS 校验）', () => {
+  it('已知图床域名放行到后续流程', async () => {
     const { calls } = installFetchMock({
       doh: { 'www.huyaapi.com': { a: [PUBLIC_A] } },
       targets: { 'www.huyaapi.com': 'image' },
@@ -966,10 +965,19 @@ describe('图片代理白名单门（round2 F1）', () => {
     expect(res.status).toBe(200);
     expect(calls.some((c) => c.startsWith('http://www.huyaapi.com'))).toBe(true);
   });
-  it('白名单外域名直接 403 且不发起任何请求（Host not allowed，白名单门先于 DNS 检查）', async () => {
+  it('任意公网域名在 DNS 全公网校验通过后放行', async () => {
+    const { calls } = installFetchMock({
+      doh: { 'cdn.example.net': { a: [PUBLIC_A] } },
+      targets: { 'cdn.example.net': 'image' },
+    });
+    const res = await callProxy('http://cdn.example.net/x.jpg');
+    expect(res.status).toBe(200);
+    expect(calls.some((c) => c.startsWith('http://cdn.example.net'))).toBe(true);
+  });
+  it('任意域名 DNS 查不到时仍 fail-closed 403，且不抓取目标', async () => {
     const { calls } = installFetchMock({ doh: {}, targets: {} });
-    const res = await callProxy('http://not-allowlisted.example/x.jpg');
+    const res = await callProxy('http://unknown.example/x.jpg');
     expect(res.status).toBe(403);
-    expect(calls).toHaveLength(0);
+    expect(calls.every((c) => c.startsWith(DOH_PREFIX))).toBe(true);
   });
 });

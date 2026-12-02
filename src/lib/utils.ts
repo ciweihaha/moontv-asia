@@ -51,6 +51,46 @@ export function parseStoredBoolean(
   }
 }
 
+export const BUILTIN_IMAGE_PROXY_PREFIX = '/api/image-proxy?url=';
+
+/**
+ * 规范化图片代理前缀。代理前缀必须是可直接拼接编码后原图地址的
+ * URL 前缀（如 https://proxy.example.com/?url=）。线上曾把
+ * NEXT_PUBLIC_IMAGE_PROXY 误设为裸域名 https://asia.ciweihaha.win，
+ * 拼接后变成无效主机名，导致海报全灭；同源裸域名按内置同源代理处理，
+ * 外部裸域名/无拼接点的坏前缀直接忽略，交给内置代理兜底。
+ */
+export function normalizeImageProxyPrefix(raw: unknown): string | null {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return null;
+  if (trimmed === BUILTIN_IMAGE_PROXY_PREFIX) return trimmed;
+
+  if (trimmed.startsWith('/')) {
+    return trimmed.endsWith('=') || trimmed.endsWith('/') ? trimmed : null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+
+  const sameOrigin =
+    typeof window !== 'undefined' && parsed.origin === window.location.origin;
+  if (sameOrigin && parsed.pathname === '/' && !parsed.search) {
+    return BUILTIN_IMAGE_PROXY_PREFIX;
+  }
+  if (trimmed.endsWith('=')) return trimmed;
+  if (trimmed.endsWith('/')) {
+    return sameOrigin ? BUILTIN_IMAGE_PROXY_PREFIX : trimmed;
+  }
+  return null;
+}
+
 export function getImageProxyUrl(): string | null {
   if (typeof window === 'undefined') return null;
 
@@ -70,12 +110,11 @@ export function getImageProxyUrl(): string | null {
   }
 
   if (rawUrl != null) {
-    result = rawUrl.trim() ? rawUrl.trim() : null;
+    result = normalizeImageProxyPrefix(rawUrl);
   } else {
     // 如果未设置，则使用全局对象
     const serverImageProxy = (window as any).RUNTIME_CONFIG?.IMAGE_PROXY;
-    result =
-      serverImageProxy && serverImageProxy.trim() ? serverImageProxy.trim() : null;
+    result = normalizeImageProxyPrefix(serverImageProxy);
   }
   _imgProxyCacheKey = cacheKey;
   _imgProxyCacheVal = result;
@@ -96,8 +135,6 @@ export function getImageProxyUrl(): string | null {
  * 且有 Cache API 缓存）；用户配了代理仍优先用用户代理，用户明确关闭
  * （enableImageProxy=false）则尊重选择、直连。非豆瓣图床行为不变。
  */
-export const BUILTIN_IMAGE_PROXY_PREFIX = '/api/image-proxy?url=';
-
 /** 是否为豆瓣图床：只有这类地址被实测确认必须带豆瓣 Referer 才放行。 */
 export function isDoubanioPosterUrl(url: string): boolean {
   try {
@@ -141,13 +178,15 @@ export function processImageUrl(originalUrl: string): string {
 export function getRawImageProxyPrefix(): string | null {
   if (typeof window === 'undefined') return null;
 
-  const serverPrefix = (window as any).RUNTIME_CONFIG?.IMAGE_PROXY;
-  if (typeof serverPrefix === 'string' && serverPrefix.trim()) {
-    return serverPrefix.trim();
-  }
+  const serverPrefix = normalizeImageProxyPrefix(
+    (window as any).RUNTIME_CONFIG?.IMAGE_PROXY
+  );
+  if (serverPrefix) return serverPrefix;
 
-  const rawUrl = localStorage.getItem('imageProxyUrl');
-  if (rawUrl && rawUrl.trim()) return rawUrl.trim();
+  const rawPrefix = normalizeImageProxyPrefix(
+    localStorage.getItem('imageProxyUrl')
+  );
+  if (rawPrefix) return rawPrefix;
 
   return BUILTIN_IMAGE_PROXY_PREFIX;
 }
